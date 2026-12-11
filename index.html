@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LTspice PULSE Waveform Simulator</title>
+<meta name="claude:search" content="Interactive simulator of the LTspice PULSE voltage source. Sliders for Vinitial, Von, Tdelay, Trise, Tfall, Ton, Tperiod and Ncycles redraw a square wave plot in real time. Resembles an LTspice waveform viewer or oscilloscope trace.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f3f5f2;--panel:#ffffff;--ink:#14231c;--mute:#5d6b63;--line:#d5dcd7;--grid:#e3e8e4;--trace:#0a7d4f;--warn:#b3261e;--scr:#fbfdfb}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1512;--panel:#17201b;--ink:#e6efe9;--mute:#93a39a;--line:#2b3a32;--grid:#22302a;--trace:#3ddc97;--warn:#ff8a80;--scr:#0b100d}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1512;--panel:#17201b;--ink:#e6efe9;--mute:#93a39a;--line:#2b3a32;--grid:#22302a;--trace:#3ddc97;--warn:#ff8a80;--scr:#0b100d}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:1.3rem;margin:0 0 2px;font-weight:600}
+p.sub{margin:0 0 16px;color:var(--mute)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.scope{background:var(--scr);margin-bottom:14px}
+svg{width:100%;height:auto;display:block}
+.net{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace;font-size:.85rem;overflow-x:auto;white-space:nowrap;margin-bottom:6px}
+.stats{color:var(--mute);font-size:.85rem}
+.warn{color:var(--warn);font-size:.85rem;min-height:1.3em;margin-top:4px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 24px}
+.row label{display:flex;justify-content:space-between;font-weight:500;margin-bottom:2px}
+.row output{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace;color:var(--trace)}
+input[type=range]{width:100%;accent-color:var(--trace)}
+button{margin-top:14px;padding:7px 14px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;cursor:pointer;font:inherit}
+button:focus-visible,input:focus-visible{outline:2px solid var(--trace);outline-offset:2px}
+</style>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+<main>
+<h1>LTspice PULSE source simulator</h1>
+<p class="sub">Move a slider and the waveform redraws instantly.</p>
+<div class="card scope">
+<div class="net" id="net"></div>
+<svg id="plot" viewBox="0 0 900 420" role="img" aria-label="Pulse waveform plot"></svg>
+<div class="stats" id="stats"></div>
+<div class="warn" id="warn"></div>
+</div>
+<div class="card">
+<div class="ctl" id="ctl"></div>
+<button id="reset">Reset to defaults</button>
+</div>
+</main>
+<script>
+const DEF={vi:0,von:5,td:1,tr:0.1,tf:0.1,ton:2,tp:5,n:3};
+const S=[
+{k:"vi",name:"Vinitial",unit:"V",min:-12,max:12,step:0.1},
+{k:"von",name:"Von",unit:"V",min:-12,max:12,step:0.1},
+{k:"td",name:"Tdelay",unit:"ms",min:0,max:10,step:0.1},
+{k:"tr",name:"Trise",unit:"ms",min:0,max:2,step:0.01},
+{k:"tf",name:"Tfall",unit:"ms",min:0,max:2,step:0.01},
+{k:"ton",name:"Ton",unit:"ms",min:0,max:10,step:0.1},
+{k:"tp",name:"Tperiod",unit:"ms",min:0.1,max:20,step:0.1},
+{k:"n",name:"Ncycles",unit:"",min:0,max:20,step:1}
+];
+let P={...DEF};
+const ctl=document.getElementById("ctl"),outs={},ins={};
+S.forEach(s=>{
+ const d=document.createElement("div");d.className="row";
+ d.innerHTML=`<label for="s_${s.k}">${s.name}<output id="o_${s.k}"></output></label><input type="range" id="s_${s.k}" min="${s.min}" max="${s.max}" step="${s.step}" value="${P[s.k]}">`;
+ ctl.appendChild(d);
+ ins[s.k]=d.querySelector("input");outs[s.k]=d.querySelector("output");
+ ins[s.k].addEventListener("input",()=>{P[s.k]=parseFloat(ins[s.k].value);draw()});
+});
+document.getElementById("reset").onclick=()=>{P={...DEF};S.forEach(s=>ins[s.k].value=P[s.k]);draw()};
+
+function fmt(v,d=2){return (+v.toFixed(d)).toString()}
+function ticks(a,b,cnt){
+ const r=b-a,raw=r/cnt,m=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/m;
+ const st=(f<1.5?1:f<3.5?2:f<7.5?5:10)*m,o=[];
+ for(let v=Math.ceil(a/st-1e-9)*st;v<=b+1e-9;v+=st)o.push(+v.toFixed(10));
+ return o;
+}
+function draw(){
+ const {vi,von,td,tr,tf,ton,tp,n}=P;
+ S.forEach(s=>{outs[s.k].textContent=s.k==="n"?(P.n===0?"0 (infinite)":P.n):fmt(P[s.k])+" "+s.unit});
+ document.getElementById("net").textContent=`PULSE(${fmt(vi)} ${fmt(von)} ${fmt(td)}m ${fmt(tr)}m ${fmt(tf)}m ${fmt(ton)}m ${fmt(tp)}m ${n})`;
+ const need=tr+ton+tf;
+ document.getElementById("warn").textContent=need>tp+1e-9?"Trise + Ton + Tfall is longer than Tperiod. Real LTspice would reject or distort this pulse.":"";
+ const f=1000/tp,duty=Math.min(100,(ton+tr)/tp*100);
+ document.getElementById("stats").textContent=`Frequency ${fmt(f,3)} Hz, duty cycle about ${fmt(duty,1)}%, amplitude ${fmt(Math.abs(von-vi))} V`;
+ // build points
+ const cyc=n===0?Math.max(1,Math.ceil(30/tp)):n;
+ const shown=n===0?Math.min(cyc,12):n;
+ const pts=[[0,vi]];
+ if(td>0)pts.push([td,vi]);
+ for(let k=0;k<shown;k++){
+  const t0=td+k*tp;
+  pts.push([t0,vi],[t0+tr,von],[t0+tr+ton,von],[t0+tr+ton+tf,vi],[t0+tp,vi]);
+ }
+ const tEnd=td+shown*tp+(n===0?0:Math.max(tp*0.25,0.5));
+ if(pts[pts.length-1][0]<tEnd)pts.push([tEnd,vi]);
+ const tmax=Math.max(tEnd,1);
+ let lo=Math.min(vi,von,0),hi=Math.max(vi,von,0);
+ if(hi-lo<1){hi+=0.5;lo-=0.5}
+ const pad=(hi-lo)*0.12;lo-=pad;hi+=pad;
+ const L=64,R=870,T=20,B=370,W=R-L,H=B-T;
+ const X=t=>L+t/tmax*W,Y=v=>B-(v-lo)/(hi-lo)*H;
+ let g="";
+ ticks(0,tmax,10).forEach(t=>{g+=`<line x1="${X(t)}" y1="${T}" x2="${X(t)}" y2="${B}" stroke="var(--grid)"/><text x="${X(t)}" y="${B+18}" text-anchor="middle" fill="var(--mute)" font-size="12">${fmt(t,3)}</text>`});
+ ticks(lo,hi,8).forEach(v=>{g+=`<line x1="${L}" y1="${Y(v)}" x2="${R}" y2="${Y(v)}" stroke="${Math.abs(v)<1e-9?"var(--mute)":"var(--grid)"}"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end" fill="var(--mute)" font-size="12">${fmt(v,2)}</text>`});
+ const path=pts.map((p,i)=>(i?"L":"M")+X(Math.min(p[0],tmax)).toFixed(2)+" "+Y(p[1]).toFixed(2)).join("");
+ document.getElementById("plot").innerHTML=`${g}
+ <rect x="${L}" y="${T}" width="${W}" height="${H}" fill="none" stroke="var(--line)"/>
+ <path d="${path}" fill="none" stroke="var(--trace)" stroke-width="2.5" stroke-linejoin="miter"/>
+ <text x="${(L+R)/2}" y="${B+40}" text-anchor="middle" fill="var(--mute)" font-size="13">Time (ms)</text>
+ <text x="16" y="${(T+B)/2}" text-anchor="middle" fill="var(--mute)" font-size="13" transform="rotate(-90 16 ${(T+B)/2})">V(pulse) in volts</text>
+ <text x="${R-6}" y="${T+16}" text-anchor="end" fill="var(--trace)" font-size="13">V(pulse)</text>`;
+}
+draw();
+</script>
+</body>
+</html>
